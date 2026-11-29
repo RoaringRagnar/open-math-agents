@@ -163,4 +163,87 @@ theorem rational_suffix (q p : ℕ) (hq : q ∈ [1,3,9,11,33,99]) (cop : q.Copri
   · exact exclude_even (e:=1) (L:=92) (I:=inv9801) (by decide) (by decide) (by decide) cop (by decide) detects9801
 
 #print axioms rational_suffix
+private theorem unreduced (a : ℕ) :
+    ∃ w, ∀ n, 10^w ≤ n →
+      (99*n ≡ a [MOD 10^w] ∨ 99*n+a ≡ 0 [MOD 10^w]) → ¬ IsTerm n := by
+  let g := Nat.gcd 99 a
+  let q := 99/g
+  let p := a/g
+  have h99 : g ∣ 99 := Nat.gcd_dvd_left _ _
+  have ha : g ∣ a := Nat.gcd_dvd_right _ _
+  have hg : 0 < g := Nat.pos_of_dvd_of_pos h99 (by decide)
+  have qd : q ∣ 99 := Nat.div_dvd_of_dvd h99
+  have qlt : q < 100 := by have := Nat.le_of_dvd (by decide : 0 < 99) qd; omega
+  have options : ∀ z : Fin 100, z.val ∣ 99 → z.val ∈ [1,3,9,11,33,99] := by decide
+  obtain ⟨w,H⟩ := rational_suffix q p (options ⟨q,qlt⟩ qd) (Nat.coprime_div_gcd_div_gcd hg)
+  refine ⟨w, fun n size sign => H n size ?_⟩
+  have unit := (Nat.Coprime.coprime_dvd_right h99 (by decide : Nat.Coprime 10 99)).pow_left w
+  have qeq : g*q = 99 := Nat.mul_div_cancel' h99
+  have peq : g*p = a := Nat.mul_div_cancel' ha
+  rcases sign with pos | neg
+  · left
+    apply Nat.ModEq.cancel_left_of_coprime unit.gcd_eq_one
+    simpa only [← Nat.mul_assoc,qeq,peq] using pos
+  · right
+    apply Nat.ModEq.cancel_left_of_coprime unit.gcd_eq_one
+    simpa only [Nat.mul_add,← Nat.mul_assoc,qeq,peq,Nat.mul_zero] using neg
+
+/-- Append a two-digit block repeatedly to an arbitrary decimal prefix. -/
+def pairRun (pref d : ℕ) : ℕ → ℕ
+  | 0 => pref
+  | j+1 => 100 * pairRun pref d j + d
+
+private theorem pair_identity (pref d r : ℕ) :
+    99 * pairRun pref d r + d = 100^r * (99*pref+d) := by
+  induction r with
+  | zero => simp [pairRun]
+  | succ r ih =>
+    simp only [pairRun, pow_succ]
+    linarith [congrArg (fun x : ℕ => 100*x) ih]
+
+private theorem pair_size (pref d : ℕ) (hd : 0 < d) (r : ℕ) :
+    10^r ≤ pairRun pref d (r+1) := by
+  induction r with
+  | zero => simp only [pairRun,pow_zero]; omega
+  | succ r ih => rw [pow_succ, pairRun]; omega
+
+/-- For every fixed suffix and every nonzero two-digit block, a uniform number
+of repetitions excludes *every* prefix. Blocks below ten are padded on the left.
+The suffix integer may have leading zeros up to the specified width. -/
+theorem repeated_interior (d s b : ℕ) (hd : 0 < d) :
+    ∃ R, ∀ pref r, R ≤ r → ¬ IsTerm (pairRun pref d r * 10^s + b) := by
+  let u := 99*b
+  let v := d*10^s
+  let a := max u v - min u v
+  obtain ⟨w,H⟩ := unreduced a
+  refine ⟨w+1, fun pref r hr => ?_⟩
+  let n := pairRun pref d r * 10^s + b
+  have height : 10^w ≤ n := by
+    obtain ⟨j,rfl⟩ := Nat.exists_eq_succ_of_ne_zero (by omega : r ≠ 0)
+    have low := (Nat.pow_le_pow_right (by decide : 0 < 10) (by omega : w ≤ j)).trans (pair_size pref d hd j)
+    have scale := Nat.le_mul_of_pos_right (pairRun pref d (j+1)) (by positivity : 0 < 10^s)
+    dsimp [n]; omega
+  apply H n height
+  have power : 10^w ∣ 100^r := by
+    have h100 : 100 = 10^2 := by decide
+    rw [h100, ← pow_mul]
+    apply Nat.pow_dvd_pow; omega
+  have id : 99*n+v = 100^r * ((99*pref+d)*10^s) + u := by
+    dsimp [n,v,u]
+    linear_combination 10^s * pair_identity pref d r
+  have modid : 99*n+v ≡ u [MOD 10^w] := by
+    rw [id]
+    have hz := Nat.modEq_zero_iff_dvd.mpr (dvd_mul_of_dvd_left power ((99*pref+d)*10^s))
+    simpa only [zero_add] using hz.add_right u
+  by_cases le : v ≤ u
+  · left
+    have ha : a+v = u := by dsimp [a]; omega
+    exact Nat.ModEq.add_right_cancel' v (ha ▸ modid)
+  · right
+    have ha : v = a+u := by dsimp [a]; omega
+    have rel := modid
+    rw [ha, ← Nat.add_assoc] at rel
+    exact Nat.ModEq.add_right_cancel' u (by simpa using rel)
+
+#print axioms repeated_interior
 end A253647Period
